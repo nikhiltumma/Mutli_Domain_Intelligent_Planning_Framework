@@ -40,7 +40,8 @@ from .document_storage import (
 
 from .extraction import extract_journal
 from .progress import calculate_goal_progress
-
+from fastapi.responses import JSONResponse
+from app.health import get_readiness
 
 # Database dependency
 DatabaseSession = Annotated[Session, Depends(get_db)]
@@ -81,6 +82,19 @@ def root():
 @app.get("/health")
 def health_check():
     return {"status": "healthy"}
+
+@app.get("/ready")
+def readiness_check():
+    result = get_readiness()
+
+    status_code = (
+        200 if result["status"] == "ready" else 503
+    )
+
+    return JSONResponse(
+        content=result,
+        status_code=status_code
+    )
 
 
 # --------------------------------------------------
