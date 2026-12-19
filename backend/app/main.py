@@ -3,6 +3,7 @@ import uuid
 from pathlib import Path
 from contextlib import asynccontextmanager
 from typing import Annotated
+from .core.config import settings
 
 from fastapi import (
     Depends,
@@ -41,6 +42,8 @@ from .document_storage import (
 from .extraction import extract_journal
 from .progress import calculate_goal_progress
 from .api.system import router as system_router
+from .core.exceptions import AIServiceError
+from .core.error_handlers import translate_ai_error
 
 # Database dependency
 DatabaseSession = Annotated[Session, Depends(get_db)]
@@ -54,9 +57,9 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="AI Digital Twin API",
-    description="Backend API for the AI Digital Twin project",
-    version="0.3.0",
+    title=settings.app_name,
+    description=settings.app_description,
+    version=settings.app_version,
     lifespan=lifespan,
 )
 
@@ -64,7 +67,7 @@ app = FastAPI(
 # CORS configuration
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000"],
+    allow_origins=settings.cors_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -134,10 +137,13 @@ def extract_journal_entry(entry_id: int, db: DatabaseSession):
     try:
         extraction = extract_journal(journal.content)
 
+    except AIServiceError as exc:
+        raise translate_ai_error(exc) from exc
+
     except RuntimeError as exc:
         raise HTTPException(
             status_code=502,
-            detail=str(exc),
+            detail="AI processing failed.",
         ) from exc
 
     statement = select(
@@ -526,10 +532,13 @@ def create_ai_plan(
     try:
         generated_plan = generate_plan(goal_data)
 
+    except AIServiceError as exc:
+        raise translate_ai_error(exc) from exc
+
     except RuntimeError as exc:
         raise HTTPException(
             status_code=502,
-            detail=str(exc),
+            detail="AI processing failed.",
         ) from exc
 
     # 4. Validate and extract activities

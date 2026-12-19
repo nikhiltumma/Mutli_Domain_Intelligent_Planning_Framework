@@ -2,12 +2,19 @@
 import json
 import urllib.error
 import urllib.request
+from .core.config import settings
 
 from .schemas import JournalExtraction
 
+from .core.exceptions import (
+    AIServiceUnavailableError,
+    AIServiceTimeoutError,
+    AIResponseError,
+)
 
-OLLAMA_URL = "http://localhost:11434/api/generate"
-OLLAMA_MODEL = "llama3.2:3b"
+
+OLLAMA_URL = settings.ollama_generate_url
+OLLAMA_MODEL = settings.ollama_model
 
 
 def extract_journal(content: str) -> JournalExtraction:
@@ -42,23 +49,56 @@ Journal entry:
         method="POST",
     )
 
+    
     try:
-        with urllib.request.urlopen(request, timeout=180) as response:
-            result = json.loads(response.read().decode("utf-8"))
-    except urllib.error.URLError as exc:
-        raise RuntimeError(
-            "Could not connect to Ollama. Make sure Ollama is running."
+        with urllib.request.urlopen(
+            request,
+            timeout=settings.extraction_timeout,
+        ) as response:
+            result = json.loads(
+                response.read().decode("utf-8")
+            )
+
+    except TimeoutError as exc:
+        raise AIServiceTimeoutError(
+            "Journal extraction timed out."
         ) from exc
-    except json.JSONDecodeError as exc:
-        raise RuntimeError("Ollama returned an invalid API response.") from exc
+
+    except urllib.error.HTTPError as exc:
+        raise AIResponseError(
+            "Ollama returned an HTTP error."
+        ) from exc
+
+    except urllib.error.URLError as exc:
+        if isinstance(exc.reason, TimeoutError):
+            raise AIServiceTimeoutError(
+                "Journal extraction timed out."
+            ) from exc
+
+        raise AIServiceUnavailableError(
+            "Unable to connect to Ollama."
+        ) from exc
+
+    except ValueError as exc:
+        raise AIResponseError(
+            "Ollama returned an invalid API response."
+        ) from exc
+
+    if not isinstance(result, dict):
+        raise AIResponseError(
+            "Invalid AI response structure."
+        )
 
     response_text = result.get("response", "")
 
     try:
         extracted_data = json.loads(response_text)
-        return JournalExtraction.model_validate(extracted_data)
-    except (json.JSONDecodeError, ValueError) as exc:
-        raise RuntimeError(
-            "The AI response could not be parsed or validated."
+
+        return JournalExtraction.model_validate(
+            extracted_data
+        )
+
+    except (ValueError, TypeError) as exc:
+        raise AIResponseError(
+            "The AI response could not be validated."
         ) from exc
-    

@@ -1,7 +1,4 @@
-from pathlib import Path
-
-# Project root directory
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+from .core.config import PROJECT_ROOT, settings
 
 # Directory for uploaded goal documents
 DOCUMENT_STORAGE_DIR = (
@@ -9,14 +6,12 @@ DOCUMENT_STORAGE_DIR = (
 )
 
 # Create directory if it doesn't exist
-DOCUMENT_STORAGE_DIR.mkdir(parents=True, exist_ok=True)
+DOCUMENT_STORAGE_DIR.mkdir(
+    parents=True,
+    exist_ok=True,
+)
 
 # Upload restrictions
-MAX_FILE_SIZE = 10 * 1024 * 1024  # 10 MB
+MAX_FILE_SIZE = settings.max_file_size
 
-ALLOWED_EXTENSIONS = {
-    ".pdf",
-    ".docx",
-    ".xlsx",
-    ".txt",
-}
+ALLOWED_EXTENSIONS = settings.allowed_extensions

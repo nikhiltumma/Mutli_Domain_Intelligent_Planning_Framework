@@ -6,11 +6,11 @@ import urllib.request
 from sqlalchemy import text
 
 from app.database import engine
-from app.planning import MODEL_NAME, OLLAMA_URL
+from .core.config import settings
 
 logger = logging.getLogger(__name__)
 
-OLLAMA_TAGS_URL = OLLAMA_URL.rsplit("/", 1)[0] + "/tags"
+OLLAMA_TAGS_URL = settings.ollama_tags_url
 
 
 def check_database() -> bool:
@@ -30,7 +30,7 @@ def check_ollama() -> bool:
     try:
         with urllib.request.urlopen(
             OLLAMA_TAGS_URL,
-            timeout=3
+            timeout=settings.readiness_timeout
         ) as response:
             data = json.load(response)
 
@@ -39,7 +39,7 @@ def check_ollama() -> bool:
             for model in data.get("models", [])
         }
 
-        return MODEL_NAME in models
+        return settings.ollama_model in models
 
     except Exception:
         logger.exception("Ollama readiness check failed")

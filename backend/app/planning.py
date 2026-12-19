@@ -2,10 +2,16 @@
 import json
 import urllib.request
 import urllib.error
+from .core.config import settings
 
+from .core.exceptions import (
+    AIServiceUnavailableError,
+    AIServiceTimeoutError,
+    AIResponseError,
+)
 
-OLLAMA_URL = "http://localhost:11434/api/generate"
-MODEL_NAME = "llama3.2:3b"
+OLLAMA_URL = settings.ollama_generate_url
+MODEL_NAME = settings.ollama_model
 
 
 def generate_plan(goal: dict) -> dict:
@@ -116,7 +122,10 @@ Return JSON only. Do not use Markdown.
     )
 
     try:
-        with urllib.request.urlopen(request, timeout=300) as response:
+        with urllib.request.urlopen(
+    request,
+    timeout=settings.planning_timeout,
+) as response:
             result = json.loads(response.read().decode("utf-8"))
 
         if result.get("done_reason") == "length":
@@ -192,12 +201,31 @@ Return JSON only. Do not use Markdown.
 
         return plan
 
-    except urllib.error.URLError as exc:
-        raise RuntimeError(
-            "Unable to connect to Ollama. Make sure Ollama is running."
+
+    except TimeoutError as exc:
+        raise AIServiceTimeoutError(
+            "AI plan generation timed out."
         ) from exc
 
-    except (json.JSONDecodeError, ValueError) as exc:
-        raise RuntimeError(
-            f"Invalid AI plan: {exc}"
+    except urllib.error.HTTPError as exc:
+        raise AIResponseError(
+            "Ollama returned an HTTP error."
         ) from exc
+
+    except urllib.error.URLError as exc:
+        if isinstance(exc.reason, TimeoutError):
+            raise AIServiceTimeoutError(
+                "AI plan generation timed out."
+            ) from exc
+
+        raise AIServiceUnavailableError(
+            "Unable to connect to Ollama."
+        ) from exc
+
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise AIResponseError(
+            "The generated AI plan is invalid."
+        ) from exc
+
+
+
