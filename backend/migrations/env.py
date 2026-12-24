@@ -18,7 +18,10 @@ load_dotenv(PROJECT_ROOT / ".env")
 
 # Import database configuration and models
 from app.database import Base, database_url
+
 from app import models  # noqa: F401
+
+from app.healthcare import models as healthcare_models  # noqa: F401
 
 config = context.config
 
