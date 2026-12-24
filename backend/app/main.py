@@ -42,6 +42,7 @@ from .document_storage import (
 from .extraction import extract_journal
 from .progress import calculate_goal_progress
 from .api.system import router as system_router
+from .healthcare.router import router as healthcare_router
 from .core.exceptions import AIServiceError
 from .core.error_handlers import translate_ai_error
 
@@ -74,6 +75,7 @@ app.add_middleware(
 )
 
 app.include_router(system_router)
+app.include_router(healthcare_router)
 # --------------------------------------------------
 # JOURNAL ENDPOINTS
 # --------------------------------------------------
