@@ -12,3 +12,10 @@ class ResourceNotFoundError(HealthcareError):
 
 class HealthcarePersistenceError(HealthcareError):
     """Raised when a database operation fails."""
+
+class InvalidHealthcareGoalError(HealthcareError):
+    """Raised when a goal is outside the healthcare domain."""
+
+
+class CompletedTaskError(HealthcareError):
+    """Raised when an activity targets a completed task."""

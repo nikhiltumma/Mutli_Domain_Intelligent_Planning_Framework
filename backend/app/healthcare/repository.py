@@ -1,17 +1,185 @@
+from datetime import datetime
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+
+from ..models import Goal, Task
 
 from .models import (
     HealthcareStaff,
     HealthcareEquipment,
+    HealthcareActivity,
+    HealthcareAssignment,
 )
 
 
 class HealthcareRepository:
     """Database operations for healthcare resources."""
 
+
     def __init__(self, db: Session):
         self.db = db
+
+    # --------------------------------------------------
+    # GOAL AND TASK OPERATIONS
+    # --------------------------------------------------
+
+    def get_goal(
+        self,
+        goal_id: int,
+    ) -> Goal | None:
+
+        return self.db.get(
+            Goal,
+            goal_id,
+        )
+
+    def get_task(
+        self,
+        task_id: int,
+    ) -> Task | None:
+
+        return self.db.get(
+            Task,
+            task_id,
+        )
+
+    # --------------------------------------------------
+    # HEALTHCARE ACTIVITY OPERATIONS
+    # --------------------------------------------------
+
+    def add_activity(
+        self,
+        activity: HealthcareActivity,
+    ) -> HealthcareActivity:
+
+        self.db.add(activity)
+
+        return activity
+
+    def get_activity_by_task(
+        self,
+        task_id: int,
+    ) -> HealthcareActivity | None:
+
+        statement = select(
+            HealthcareActivity
+        ).where(
+            HealthcareActivity.task_id == task_id
+        )
+
+        return self.db.scalar(statement)
+
+    def list_goal_activities(
+        self,
+        goal_id: int,
+    ) -> list[HealthcareActivity]:
+
+        statement = (
+            select(HealthcareActivity)
+            .join(
+                Task,
+                HealthcareActivity.task_id == Task.id,
+            )
+            .where(
+                Task.goal_id == goal_id,
+            )
+            .order_by(
+                HealthcareActivity.priority.asc(),
+                HealthcareActivity.id.asc(),
+            )
+        )
+
+        return list(
+            self.db.scalars(statement).all()
+        )
+
+    def list_pending_activities(
+        self,
+        goal_id: int,
+    ) -> list[HealthcareActivity]:
+
+        statement = (
+            select(HealthcareActivity)
+            .join(
+                Task,
+                HealthcareActivity.task_id == Task.id,
+            )
+            .outerjoin(
+                HealthcareAssignment,
+                HealthcareAssignment.activity_id
+                == HealthcareActivity.id,
+            )
+            .where(
+                Task.goal_id == goal_id,
+                Task.completed.is_(False),
+                HealthcareAssignment.id.is_(None),
+            )
+            .order_by(
+                HealthcareActivity.priority.asc(),
+                HealthcareActivity.id.asc(),
+            )
+        )
+
+        return list(
+            self.db.scalars(statement).all()
+        )
+
+    # --------------------------------------------------
+    # ALLOCATION RESOURCE OPERATIONS
+    # --------------------------------------------------
+
+    def list_active_staff_by_department(
+        self,
+        department: str,
+    ) -> list[HealthcareStaff]:
+
+        statement = (
+            select(HealthcareStaff)
+            .where(
+                HealthcareStaff.is_active.is_(True),
+                HealthcareStaff.department
+                == department.strip().lower(),
+            )
+            .order_by(HealthcareStaff.id.asc())
+        )
+
+        return list(
+            self.db.scalars(statement).all()
+        )
+
+    def list_department_assignments(
+        self,
+        department: str,
+        day_start: datetime,
+        day_end: datetime,
+    ) -> list[HealthcareAssignment]:
+
+        statement = (
+            select(HealthcareAssignment)
+            .join(
+                HealthcareStaff,
+                HealthcareAssignment.staff_id
+                == HealthcareStaff.id,
+            )
+            .where(
+                HealthcareStaff.department
+                == department.strip().lower(),
+
+                HealthcareAssignment.start_time
+                < day_end,
+
+                HealthcareAssignment.end_time
+                > day_start,
+            )
+            .order_by(
+                HealthcareAssignment.start_time.asc()
+            )
+        )
+
+        return list(
+            self.db.scalars(statement).all()
+        )
 
     # --------------------------------------------------
     # STAFF OPERATIONS

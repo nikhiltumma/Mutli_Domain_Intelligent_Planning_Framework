@@ -1,3 +1,21 @@
+from datetime import date, datetime, time, timedelta, timezone
+from math import ceil
+
+from .allocation import preview_staff
+
+from .models import HealthcareActivity
+
+from .schemas import (
+    HealthcareActivityCreate,
+    HealthcareActivityResponse,
+    AllocationPreviewResponse,
+    StaffWorkloadResponse,
+)
+
+from .exceptions import (
+    InvalidHealthcareGoalError,
+    CompletedTaskError,
+)
 import logging
 
 from sqlalchemy.exc import (
@@ -237,4 +255,331 @@ class HealthcareService:
 
             raise HealthcarePersistenceError(
                 "Unable to retrieve equipment records."
+            ) from exc
+        # --------------------------------------------------
+    # HEALTHCARE GOAL VALIDATION
+    # --------------------------------------------------
+
+    def validate_healthcare_goal(
+        self,
+        goal_id: int,
+    ):
+
+        goal = self.repository.get_goal(goal_id)
+
+        if goal is None:
+            raise ResourceNotFoundError(
+                "Goal not found."
+            )
+
+        if goal.domain != "healthcare":
+            raise InvalidHealthcareGoalError(
+                "Goal must belong to the healthcare domain."
+            )
+
+        return goal
+
+    # --------------------------------------------------
+    # ACTIVITY MANAGEMENT
+    # --------------------------------------------------
+
+    def create_activity(
+        self,
+        data: HealthcareActivityCreate,
+    ) -> HealthcareActivityResponse:
+
+        try:
+
+            task = self.repository.get_task(
+                data.task_id
+            )
+
+            if task is None:
+                raise ResourceNotFoundError(
+                    "Task not found."
+                )
+
+            self.validate_healthcare_goal(
+                task.goal_id
+            )
+
+            if task.completed:
+                raise CompletedTaskError(
+                    "Cannot create an activity for a completed task."
+                )
+
+            existing = (
+                self.repository.get_activity_by_task(
+                    data.task_id
+                )
+            )
+
+            if existing is not None:
+                raise DuplicateResourceError(
+                    "Healthcare activity already exists for this task."
+                )
+
+            activity = HealthcareActivity(
+                **data.model_dump()
+            )
+
+            self.repository.add_activity(activity)
+
+            self.db.flush()
+
+            self.db.refresh(activity)
+
+            response = HealthcareActivityResponse.model_validate(
+                activity
+            )
+
+            self.db.commit()
+
+            return response
+
+        except (
+            ResourceNotFoundError,
+            InvalidHealthcareGoalError,
+            CompletedTaskError,
+            DuplicateResourceError,
+        ):
+            self.db.rollback()
+            raise
+
+        except IntegrityError as exc:
+
+            self.db.rollback()
+
+            if getattr(exc.orig, "sqlstate", None) == "23505":
+                raise DuplicateResourceError(
+                    "Healthcare activity already exists for this task."
+                ) from exc
+
+            if getattr(exc.orig, "sqlstate", None) == "23503":
+                raise ResourceNotFoundError(
+                    "Referenced task no longer exists."
+                ) from exc
+
+            raise HealthcarePersistenceError(
+                "Unable to save healthcare activity."
+            ) from exc
+
+        except SQLAlchemyError as exc:
+
+            self.db.rollback()
+
+            raise HealthcarePersistenceError(
+                "Unable to save healthcare activity."
+            ) from exc
+
+    def list_goal_activities(
+        self,
+        goal_id: int,
+    ) -> list[HealthcareActivity]:
+
+        try:
+
+            self.validate_healthcare_goal(goal_id)
+
+            return self.repository.list_goal_activities(
+                goal_id
+            )
+
+        except SQLAlchemyError as exc:
+
+            self.db.rollback()
+
+            raise HealthcarePersistenceError(
+                "Unable to retrieve healthcare activities."
+            ) from exc
+        # --------------------------------------------------
+    # DAILY WORKLOAD CALCULATION
+    # --------------------------------------------------
+
+    @staticmethod
+    def calculate_existing_workload(
+        assignments,
+        day_start: datetime,
+        day_end: datetime,
+    ) -> dict[int, int]:
+
+        workload_seconds = {}
+
+        start_utc = day_start.astimezone(timezone.utc)
+
+        end_utc = day_end.astimezone(timezone.utc)
+
+        for assignment in assignments:
+
+            effective_start = max(
+                assignment.start_time.astimezone(
+                    timezone.utc
+                ),
+                start_utc,
+            )
+
+            effective_end = min(
+                assignment.end_time.astimezone(
+                    timezone.utc
+                ),
+                end_utc,
+            )
+
+            if effective_end <= effective_start:
+                continue
+
+            seconds = (
+                effective_end - effective_start
+            ).total_seconds()
+
+            staff_id = assignment.staff_id
+
+            workload_seconds[staff_id] = (
+                workload_seconds.get(staff_id, 0)
+                + seconds
+            )
+
+        return {
+            staff_id: ceil(seconds / 60)
+            for staff_id, seconds
+            in workload_seconds.items()
+        }
+
+    # --------------------------------------------------
+    # INTELLIGENT STAFF ALLOCATION PREVIEW
+    # --------------------------------------------------
+
+    def generate_allocation_preview(
+        self,
+        goal_id: int,
+        allocation_date: date,
+        department: str = "radiology",
+        baseline: bool = False,
+    ) -> AllocationPreviewResponse:
+
+        try:
+
+            self.validate_healthcare_goal(goal_id)
+
+            department = department.strip().lower()
+
+            # Current demonstration uses Indian Standard Time
+            ist = timezone(
+                timedelta(hours=5, minutes=30)
+            )
+
+            day_start = datetime.combine(
+                allocation_date,
+                time.min,
+                tzinfo=ist,
+            )
+
+            day_end = day_start + timedelta(days=1)
+
+            # Retrieve available resources
+            staff = (
+                self.repository
+                .list_active_staff_by_department(
+                    department
+                )
+            )
+
+            # Retrieve incomplete and unassigned activities
+            activities = (
+                self.repository.list_pending_activities(
+                    goal_id
+                )
+            )
+
+            # Retrieve existing assignments
+            assignments = (
+                self.repository
+                .list_department_assignments(
+                    department,
+                    day_start,
+                    day_end,
+                )
+            )
+
+            # Calculate existing daily workload
+            existing_workload = (
+                self.calculate_existing_workload(
+                    assignments,
+                    day_start,
+                    day_end,
+                )
+            )
+
+            # Execute allocation algorithm
+            result = preview_staff(
+                staff=staff,
+                activities=activities,
+                used_minutes=existing_workload,
+                baseline=baseline,
+            )
+
+            # Prepare individual staff analytics
+            workloads = []
+
+            for member in staff:
+
+                existing = existing_workload.get(
+                    member.id,
+                    0,
+                )
+
+                total = result["load_minutes"].get(
+                    member.id,
+                    0,
+                )
+
+                proposed = total - existing
+
+                capacity = member.daily_capacity_minutes
+
+                remaining = capacity - total
+
+                utilization = round(
+                    (total / capacity) * 100,
+                    2,
+                )
+
+                workloads.append(
+                    StaffWorkloadResponse(
+                        staff_id=member.id,
+                        staff_code=member.staff_code,
+                        name=member.name,
+                        role=member.role,
+                        capacity_minutes=capacity,
+                        existing_minutes=existing,
+                        proposed_minutes=proposed,
+                        total_minutes=total,
+                        remaining_minutes=remaining,
+                        utilization_percentage=utilization,
+                    )
+                )
+
+            return AllocationPreviewResponse(
+                goal_id=goal_id,
+                department=department,
+                allocation_date=allocation_date,
+                algorithm=(
+                    "first_eligible"
+                    if baseline
+                    else "workload_aware_greedy"
+                ),
+                total_activities=len(activities),
+                allocated_count=len(result["proposals"]),
+                unassigned_count=len(result["unassigned"]),
+                proposals=result["proposals"],
+                unassigned=result["unassigned"],
+                workloads=workloads,
+            )
+
+        except SQLAlchemyError as exc:
+
+            self.db.rollback()
+
+            raise HealthcarePersistenceError(
+                "Unable to generate allocation preview."
             ) from exc

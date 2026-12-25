@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 from pydantic import (
     AwareDatetime,
@@ -258,3 +258,68 @@ class HealthcareAssignmentResponse(
 
     id: int
     created_at: AwareDatetime
+
+# --------------------------------------------------
+# STAFF ALLOCATION PREVIEW
+# --------------------------------------------------
+
+class StaffAllocationProposal(BaseModel):
+
+    activity_id: int
+
+    staff_id: int
+
+    minutes: int
+
+
+class UnassignedActivity(BaseModel):
+
+    activity_id: int
+
+    reason: str
+
+
+class StaffWorkloadResponse(BaseModel):
+
+    staff_id: int
+
+    staff_code: str
+
+    name: str
+
+    role: str
+
+    capacity_minutes: int
+
+    existing_minutes: int
+
+    proposed_minutes: int
+
+    total_minutes: int
+
+    remaining_minutes: int
+
+    utilization_percentage: float
+
+
+class AllocationPreviewResponse(BaseModel):
+
+    goal_id: int
+
+    department: str
+
+    allocation_date: date
+
+    algorithm: str
+
+    total_activities: int
+
+    allocated_count: int
+
+    unassigned_count: int
+
+    proposals: list[StaffAllocationProposal]
+
+    unassigned: list[UnassignedActivity]
+
+    workloads: list[StaffWorkloadResponse]

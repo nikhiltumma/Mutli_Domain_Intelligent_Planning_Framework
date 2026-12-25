@@ -1,3 +1,15 @@
+from datetime import date
+
+from .schemas import (
+    HealthcareActivityCreate,
+    HealthcareActivityResponse,
+    AllocationPreviewResponse,
+)
+
+from .exceptions import (
+    InvalidHealthcareGoalError,
+    CompletedTaskError,
+)
 from typing import Annotated
 
 from fastapi import (
@@ -65,14 +77,30 @@ def translate_healthcare_error(
 ) -> HTTPException:
 
     if isinstance(exc, DuplicateResourceError):
+
         return HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=str(exc),
         )
 
     if isinstance(exc, ResourceNotFoundError):
+
         return HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        )
+
+    if isinstance(exc, InvalidHealthcareGoalError):
+
+        return HTTPException(
+            status_code=422,
+            detail=str(exc),
+        )
+
+    if isinstance(exc, CompletedTaskError):
+
+        return HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
             detail=str(exc),
         )
 
@@ -193,4 +221,83 @@ def get_equipment(
         return service.get_equipment(equipment_id)
 
     except HealthcareError as exc:
+        raise translate_healthcare_error(exc) from exc
+
+# --------------------------------------------------
+# HEALTHCARE ACTIVITY ENDPOINTS
+# --------------------------------------------------
+
+@router.post(
+    "/activities",
+    response_model=HealthcareActivityResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_activity(
+    data: HealthcareActivityCreate,
+    service: ServiceDependency,
+):
+
+    try:
+
+        return service.create_activity(data)
+
+    except HealthcareError as exc:
+
+        raise translate_healthcare_error(exc) from exc
+
+
+@router.get(
+    "/goals/{goal_id}/activities",
+    response_model=list[HealthcareActivityResponse],
+)
+def list_goal_activities(
+    goal_id: Annotated[int, Path(gt=0)],
+    service: ServiceDependency,
+):
+
+    try:
+
+        return service.list_goal_activities(
+            goal_id
+        )
+
+    except HealthcareError as exc:
+
+        raise translate_healthcare_error(exc) from exc
+
+
+# --------------------------------------------------
+# STAFF ALLOCATION PREVIEW
+# --------------------------------------------------
+
+@router.get(
+    "/goals/{goal_id}/allocation-preview",
+    response_model=AllocationPreviewResponse,
+)
+def allocation_preview(
+    goal_id: Annotated[int, Path(gt=0)],
+    allocation_date: date,
+    service: ServiceDependency,
+    department: Annotated[
+        str,
+        Query(
+            min_length=1,
+            max_length=100,
+            pattern=r".*\S.*",
+        ),
+    ] = "radiology",
+    baseline: bool = False,
+):
+
+    try:
+
+        return service.generate_allocation_preview(
+            goal_id=goal_id,
+            allocation_date=allocation_date,
+            department=department,
+            baseline=baseline,
+        )
+
+    except HealthcareError as exc:
+
         raise translate_healthcare_error(exc) from exc
