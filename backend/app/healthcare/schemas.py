@@ -1,10 +1,12 @@
-from datetime import datetime
+from datetime import datetime, timezone
 
 from pydantic import (
+    AwareDatetime,
     BaseModel,
     ConfigDict,
     Field,
     field_validator,
+    model_validator,
 )
 
 
@@ -127,3 +129,132 @@ class HealthcareEquipmentResponse(
 
     id: int
     created_at: datetime
+
+# --------------------------------------------------
+# HEALTHCARE ACTIVITY
+# --------------------------------------------------
+
+class HealthcareActivityCreate(BaseModel):
+
+    model_config = ConfigDict(
+        str_strip_whitespace=True,
+        extra="forbid",
+    )
+
+    task_id: int = Field(
+        gt=0,
+        strict=True,
+    )
+
+    required_role: str = Field(
+        min_length=1,
+        max_length=80,
+    )
+
+    required_equipment_type: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=100,
+    )
+
+    duration_minutes: int = Field(
+        ge=1,
+        le=1440,
+        strict=True,
+    )
+
+    priority: int = Field(
+        default=3,
+        ge=1,
+        le=5,
+        strict=True,
+    )
+
+    @field_validator("required_role")
+    @classmethod
+    def normalize_role(cls, value: str) -> str:
+        return value.lower()
+
+    @field_validator("required_equipment_type")
+    @classmethod
+    def normalize_equipment_type(
+        cls,
+        value: str | None,
+    ) -> str | None:
+
+        if value is None:
+            return None
+
+        return value.lower()
+
+
+class HealthcareActivityResponse(
+    HealthcareActivityCreate
+):
+
+    model_config = ConfigDict(
+        from_attributes=True,
+    )
+
+    id: int
+    created_at: AwareDatetime
+
+# --------------------------------------------------
+# HEALTHCARE ASSIGNMENT
+# --------------------------------------------------
+
+class HealthcareAssignmentCreate(BaseModel):
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+
+    activity_id: int = Field(
+        gt=0,
+        strict=True,
+    )
+
+    staff_id: int = Field(
+        gt=0,
+        strict=True,
+    )
+
+    equipment_id: int | None = Field(
+        default=None,
+        gt=0,
+        strict=True,
+    )
+
+    start_time: AwareDatetime
+
+    end_time: AwareDatetime
+
+    @model_validator(mode="after")
+    def validate_time_interval(self):
+
+        start_utc = self.start_time.astimezone(
+            timezone.utc
+        )
+
+        end_utc = self.end_time.astimezone(
+            timezone.utc
+        )
+
+        if end_utc <= start_utc:
+            raise ValueError(
+                "End time must be after start time."
+            )
+
+        return self
+
+
+class HealthcareAssignmentResponse(
+    HealthcareAssignmentCreate
+):
+
+    model_config = ConfigDict(
+        from_attributes=True,
+    )
+
+    id: int
+    created_at: AwareDatetime
