@@ -1,3 +1,17 @@
+from .document_reader import (
+    read_document,
+)
+
+from .document_extraction import (
+    extract_healthcare_document,
+)
+
+from .document_schemas import (
+    HealthcareDocumentAnalysisResponse,
+)
+
+from ..core.config import settings
+
 from .scheduling import generate_schedule
 
 from .schemas import (
@@ -847,3 +861,76 @@ class HealthcareService:
             raise HealthcarePersistenceError(
                 "Unable to generate healthcare schedule."
             ) from exc
+        # --------------------------------------------------
+    # HEALTHCARE DOCUMENT INTELLIGENCE
+    # --------------------------------------------------
+
+    def analyze_goal_document(
+        self,
+        goal_id: int,
+        document_id: int,
+    ) -> HealthcareDocumentAnalysisResponse:
+
+        try:
+
+            goal = self.repository.get_goal(
+                goal_id
+            )
+
+            if goal is None:
+                raise ResourceNotFoundError(
+                    "Goal not found."
+                )
+
+            if goal.domain != "healthcare":
+                raise InvalidHealthcareGoalError(
+                    "Document analysis requires a healthcare goal."
+                )
+
+            document = self.repository.get_goal_document(
+                goal_id=goal_id,
+                document_id=document_id,
+            )
+
+            if document is None:
+                raise ResourceNotFoundError(
+                    "Document not found for this goal."
+                )
+
+            file_name = document.file_name
+            storage_path = document.storage_path
+
+        except SQLAlchemyError as exc:
+
+            self.db.rollback()
+
+            logger.exception(
+                "Healthcare document retrieval failed."
+            )
+
+            raise HealthcarePersistenceError(
+                "Unable to retrieve healthcare document."
+            ) from exc
+
+        pages = read_document(
+            storage_path
+        )
+
+        extraction = extract_healthcare_document(
+            pages
+        )
+
+        return HealthcareDocumentAnalysisResponse(
+            goal_id=goal_id,
+            document_id=document_id,
+            file_name=file_name,
+            model_name=settings.ollama_model,
+            pages_processed=len(pages),
+            extracted_at=datetime.now(timezone.utc),
+            staff_count=len(extraction.staff),
+            equipment_count=len(extraction.equipment),
+            activity_count=len(extraction.activities),
+            source_quotations_verified=True,
+            review_status="pending_review",
+            extraction=extraction,
+        )

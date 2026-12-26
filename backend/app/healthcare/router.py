@@ -1,3 +1,13 @@
+from .document_reader import DocumentReadError
+
+from .document_schemas import (
+    HealthcareDocumentAnalysisResponse,
+)
+
+from ..core.exceptions import AIServiceError
+
+from ..core.error_handlers import translate_ai_error
+
 from .schemas import SchedulePreviewResponse
 from datetime import date
 
@@ -336,3 +346,44 @@ def schedule_preview(
     except HealthcareError as exc:
 
         raise translate_healthcare_error(exc) from exc
+
+# --------------------------------------------------
+# HEALTHCARE DOCUMENT ANALYSIS
+# --------------------------------------------------
+
+@router.post(
+    "/goals/{goal_id}/documents/{document_id}/analyze",
+    response_model=HealthcareDocumentAnalysisResponse,
+    summary="Analyze a healthcare operations document",
+)
+def analyze_healthcare_document(
+    goal_id: Annotated[int, Path(gt=0)],
+    document_id: Annotated[int, Path(gt=0)],
+    service: ServiceDependency,
+):
+
+    try:
+
+        return service.analyze_goal_document(
+            goal_id=goal_id,
+            document_id=document_id,
+        )
+
+    except HealthcareError as exc:
+
+        raise translate_healthcare_error(
+            exc
+        ) from exc
+
+    except DocumentReadError as exc:
+
+        raise HTTPException(
+            status_code=422,
+            detail=str(exc),
+        ) from exc
+
+    except AIServiceError as exc:
+
+        raise translate_ai_error(
+            exc
+        ) from exc

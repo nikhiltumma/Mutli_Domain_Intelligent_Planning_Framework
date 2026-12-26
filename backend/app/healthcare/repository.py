@@ -3,7 +3,7 @@ from datetime import datetime
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from ..models import Goal, Task
+from ..models import Goal, Task, GoalDocument
 
 from .models import (
     HealthcareStaff,
@@ -372,3 +372,22 @@ class HealthcareRepository:
         return list(
             self.db.scalars(statement).all()
         )
+        # --------------------------------------------------
+    # DOCUMENT OPERATIONS
+    # --------------------------------------------------
+
+    def get_goal_document(
+        self,
+        goal_id: int,
+        document_id: int,
+    ) -> GoalDocument | None:
+
+        statement = (
+            select(GoalDocument)
+            .where(
+                GoalDocument.id == document_id,
+                GoalDocument.goal_id == goal_id,
+            )
+        )
+
+        return self.db.scalar(statement)
