@@ -1,3 +1,10 @@
+from .scheduling import generate_schedule
+
+from .schemas import (
+    SchedulePreviewResponse,
+    EquipmentWorkloadResponse,
+)
+
 from datetime import date, datetime, time, timedelta, timezone
 from math import ceil
 
@@ -582,4 +589,261 @@ class HealthcareService:
 
             raise HealthcarePersistenceError(
                 "Unable to generate allocation preview."
+            ) from exc
+        # --------------------------------------------------
+    # INTELLIGENT SCHEDULE PREVIEW
+    # --------------------------------------------------
+
+    def generate_schedule_preview(
+        self,
+        goal_id: int,
+        allocation_date: date,
+        department: str = "radiology",
+    ) -> SchedulePreviewResponse:
+
+        try:
+
+            self.validate_healthcare_goal(goal_id)
+
+            department = department.strip().lower()
+
+            # Indian Standard Time
+            ist = timezone(
+                timedelta(hours=5, minutes=30)
+            )
+
+            # Demonstration working window
+            work_start = datetime.combine(
+                allocation_date,
+                time(9, 0),
+                tzinfo=ist,
+            )
+
+            work_end = datetime.combine(
+                allocation_date,
+                time(17, 0),
+                tzinfo=ist,
+            )
+
+            day_start = datetime.combine(
+                allocation_date,
+                time.min,
+                tzinfo=ist,
+            )
+
+            day_end = day_start + timedelta(days=1)
+
+            # ------------------------------------------
+            # Retrieve staff
+            # ------------------------------------------
+
+            staff = (
+                self.repository
+                .list_active_staff_by_department(
+                    department
+                )
+            )
+
+            # ------------------------------------------
+            # Retrieve equipment
+            # ------------------------------------------
+
+            equipment = (
+                self.repository
+                .list_department_equipment(
+                    department
+                )
+            )
+
+            # ------------------------------------------
+            # Retrieve pending activities
+            # ------------------------------------------
+
+            activities = (
+                self.repository.list_pending_activities(
+                    goal_id
+                )
+            )
+
+            titles = (
+                self.repository.get_activity_titles(
+                    goal_id
+                )
+            )
+
+            # ------------------------------------------
+            # Retrieve existing bookings
+            # ------------------------------------------
+
+            staff_ids = [
+                member.id
+                for member in staff
+            ]
+
+            equipment_ids = [
+                machine.id
+                for machine in equipment
+            ]
+
+            bookings = (
+                self.repository.list_resource_bookings(
+                    staff_ids=staff_ids,
+                    equipment_ids=equipment_ids,
+                    day_start=day_start,
+                    day_end=day_end,
+                )
+            )
+
+            # ------------------------------------------
+            # Execute scheduling engine
+            # ------------------------------------------
+
+            result = generate_schedule(
+                staff=staff,
+                equipment=equipment,
+                activities=activities,
+                work_start=work_start,
+                work_end=work_end,
+                existing_assignments=bookings,
+            )
+
+            # ------------------------------------------
+            # Add activity titles
+            # ------------------------------------------
+
+            scheduled = [
+                {
+                    **item,
+                    "activity_title": titles[
+                        item["activity_id"]
+                    ],
+                }
+                for item in result["scheduled"]
+            ]
+
+            unscheduled = [
+                {
+                    **item,
+                    "activity_title": titles[
+                        item["activity_id"]
+                    ],
+                }
+                for item in result["unscheduled"]
+            ]
+
+            # ------------------------------------------
+            # Calculate scheduling metrics
+            # ------------------------------------------
+
+            total = result["total_activities"]
+
+            scheduled_count = result["scheduled_count"]
+
+            success_rate = (
+                round(
+                    scheduled_count / total * 100,
+                    2,
+                )
+                if total else 0.0
+            )
+
+            total_staff_minutes = sum(
+                item["duration_minutes"]
+                for item in scheduled
+            )
+
+            total_equipment_minutes = sum(
+                item["duration_minutes"]
+                for item in scheduled
+                if item["equipment_id"] is not None
+            )
+
+            # ------------------------------------------
+            # Equipment utilization
+            # ------------------------------------------
+
+            equipment_workloads = []
+
+            working_minutes = int(
+                (work_end - work_start).total_seconds()
+                / 60
+            )
+
+            for machine in equipment:
+
+                capacity = (
+                    min(
+                        machine.daily_capacity_minutes,
+                        working_minutes,
+                    )
+                    if machine.is_operational
+                    else 0
+                )
+
+                # Count only proposed bookings
+                # within this preview window.
+
+                scheduled_minutes = sum(
+                    item["duration_minutes"]
+                    for item in scheduled
+                    if item["equipment_id"] == machine.id
+                )
+
+                utilization = (
+                    round(
+                        scheduled_minutes / capacity * 100,
+                        2,
+                    )
+                    if capacity > 0
+                    else None
+                )
+
+                equipment_workloads.append(
+                    EquipmentWorkloadResponse(
+                        equipment_id=machine.id,
+                        equipment_code=machine.equipment_code,
+                        name=machine.name,
+                        equipment_type=machine.equipment_type,
+                        is_operational=machine.is_operational,
+                        capacity_minutes=capacity,
+                        scheduled_minutes=scheduled_minutes,
+                        remaining_minutes=(
+                            capacity - scheduled_minutes
+                        ),
+                        utilization_percentage=utilization,
+                    )
+                )
+
+            # ------------------------------------------
+            # Return read-only preview
+            # ------------------------------------------
+
+            return SchedulePreviewResponse(
+                goal_id=goal_id,
+                department=department,
+                allocation_date=allocation_date,
+                algorithm="constraint_aware_greedy",
+                work_start=work_start,
+                work_end=work_end,
+                total_activities=total,
+                scheduled_count=scheduled_count,
+                unscheduled_count=result[
+                    "unscheduled_count"
+                ],
+                scheduling_success_rate=success_rate,
+                total_staff_minutes=total_staff_minutes,
+                total_equipment_minutes=(
+                    total_equipment_minutes
+                ),
+                scheduled=scheduled,
+                unscheduled=unscheduled,
+                equipment_workloads=equipment_workloads,
+            )
+
+        except SQLAlchemyError as exc:
+
+            self.db.rollback()
+
+            raise HealthcarePersistenceError(
+                "Unable to generate healthcare schedule."
             ) from exc

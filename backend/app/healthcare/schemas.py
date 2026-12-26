@@ -323,3 +323,106 @@ class AllocationPreviewResponse(BaseModel):
     unassigned: list[UnassignedActivity]
 
     workloads: list[StaffWorkloadResponse]
+
+# --------------------------------------------------
+# SCHEDULED ACTIVITY RESPONSE
+# --------------------------------------------------
+
+class ScheduledActivityResponse(BaseModel):
+
+    activity_id: int
+
+    activity_title: str
+
+    staff_id: int
+
+    staff_code: str
+
+    staff_name: str
+
+    equipment_id: int | None
+
+    equipment_code: str | None
+
+    start_time: AwareDatetime
+
+    end_time: AwareDatetime
+
+    duration_minutes: int
+
+    priority: int
+
+
+# --------------------------------------------------
+# UNSCHEDULED ACTIVITY RESPONSE
+# --------------------------------------------------
+
+class UnscheduledActivityResponse(BaseModel):
+
+    activity_id: int
+
+    activity_title: str
+
+    reason: str
+
+
+# --------------------------------------------------
+# EQUIPMENT WORKLOAD RESPONSE
+# --------------------------------------------------
+
+class EquipmentWorkloadResponse(BaseModel):
+
+    equipment_id: int
+
+    equipment_code: str
+
+    name: str
+
+    equipment_type: str
+
+    is_operational: bool
+
+    capacity_minutes: int
+
+    scheduled_minutes: float
+
+    remaining_minutes: float
+
+    utilization_percentage: float | None
+
+
+# --------------------------------------------------
+# SCHEDULE PREVIEW RESPONSE
+# --------------------------------------------------
+
+class SchedulePreviewResponse(BaseModel):
+
+    goal_id: int
+
+    department: str
+
+    allocation_date: date
+
+    algorithm: str
+
+    work_start: AwareDatetime
+
+    work_end: AwareDatetime
+
+    total_activities: int
+
+    scheduled_count: int
+
+    unscheduled_count: int
+
+    scheduling_success_rate: float
+
+    total_staff_minutes: int
+
+    total_equipment_minutes: int
+
+    scheduled: list[ScheduledActivityResponse]
+
+    unscheduled: list[UnscheduledActivityResponse]
+
+    equipment_workloads: list[EquipmentWorkloadResponse]

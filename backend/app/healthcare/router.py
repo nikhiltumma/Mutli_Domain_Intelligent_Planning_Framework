@@ -1,3 +1,4 @@
+from .schemas import SchedulePreviewResponse
 from datetime import date
 
 from .schemas import (
@@ -296,6 +297,40 @@ def allocation_preview(
             allocation_date=allocation_date,
             department=department,
             baseline=baseline,
+        )
+
+    except HealthcareError as exc:
+
+        raise translate_healthcare_error(exc) from exc
+
+# --------------------------------------------------
+# HEALTHCARE SCHEDULE PREVIEW
+# --------------------------------------------------
+
+@router.get(
+    "/goals/{goal_id}/schedule-preview",
+    response_model=SchedulePreviewResponse,
+)
+def schedule_preview(
+    goal_id: Annotated[int, Path(gt=0)],
+    allocation_date: date,
+    service: ServiceDependency,
+    department: Annotated[
+        str,
+        Query(
+            min_length=1,
+            max_length=100,
+            pattern=r".*\S.*",
+        ),
+    ] = "radiology",
+):
+
+    try:
+
+        return service.generate_schedule_preview(
+            goal_id=goal_id,
+            allocation_date=allocation_date,
+            department=department,
         )
 
     except HealthcareError as exc:

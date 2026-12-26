@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from ..models import Goal, Task
@@ -282,6 +282,91 @@ class HealthcareRepository:
             .order_by(HealthcareEquipment.id.asc())
             .offset(offset)
             .limit(limit)
+        )
+
+        return list(
+            self.db.scalars(statement).all()
+        )
+
+        # --------------------------------------------------
+    # SCHEDULING RESOURCE OPERATIONS
+    # --------------------------------------------------
+
+    def list_department_equipment(
+        self,
+        department: str,
+    ) -> list[HealthcareEquipment]:
+
+        statement = (
+            select(HealthcareEquipment)
+            .where(
+                HealthcareEquipment.department
+                == department.strip().lower()
+            )
+            .order_by(
+                HealthcareEquipment.id.asc()
+            )
+        )
+
+        return list(
+            self.db.scalars(statement).all()
+        )
+
+    def get_activity_titles(
+        self,
+        goal_id: int,
+    ) -> dict[int, str]:
+
+        statement = (
+            select(
+                HealthcareActivity.id,
+                Task.title,
+            )
+            .join(
+                Task,
+                HealthcareActivity.task_id == Task.id,
+            )
+            .where(
+                Task.goal_id == goal_id
+            )
+        )
+
+        rows = self.db.execute(statement).all()
+
+        return {
+            activity_id: title
+            for activity_id, title in rows
+        }
+
+    def list_resource_bookings(
+        self,
+        staff_ids: list[int],
+        equipment_ids: list[int],
+        day_start: datetime,
+        day_end: datetime,
+    ) -> list[HealthcareAssignment]:
+
+        statement = (
+            select(HealthcareAssignment)
+            .where(
+                or_(
+                    HealthcareAssignment.staff_id.in_(
+                        staff_ids
+                    ),
+                    HealthcareAssignment.equipment_id.in_(
+                        equipment_ids
+                    ),
+                ),
+
+                HealthcareAssignment.start_time
+                < day_end,
+
+                HealthcareAssignment.end_time
+                > day_start,
+            )
+            .order_by(
+                HealthcareAssignment.start_time.asc()
+            )
         )
 
         return list(
